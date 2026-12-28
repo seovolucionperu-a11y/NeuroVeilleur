@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=69", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "neuroveilleur"
+version = "1.7.0"
+description = "Veille scientifique locale sur les neurodivergences et les hautes capacités"
+requires-python = ">=3.11,<3.13"
+dependencies = ["requests>=2.32,<3", "pymupdf>=1.24,<2"]
+
+[project.optional-dependencies]
+runtime = ["llama-cpp-python>=0.3,<0.4"]
+embeddings = ["sentence-transformers>=3.3,<6"]
+notifications = ["winotify>=1.1.0,<2"]
+ocr = ["pytesseract>=0.3.13,<1", "pillow>=10,<13"]
+test = ["pytest>=8.0,<9", "responses>=0.25,<1"]
+
+[project.scripts]
+neuroveilleur = "neuroveilleur.app:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
