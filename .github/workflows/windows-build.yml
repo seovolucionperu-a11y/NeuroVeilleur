@@ -1,0 +1,75 @@
+name: Windows build
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: read
+jobs:
+  test-and-build:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      CMAKE_ARGS: "-DGGML_CUDA=OFF"
+      FORCE_CMAKE: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install native build tools
+        run: |
+          python -m pip install --upgrade pip cmake ninja
+      - name: Install Tesseract with French, Spanish and English data
+        shell: pwsh
+        run: |
+          choco install tesseract --no-progress -y
+          $tess = 'C:\Program Files\Tesseract-OCR'
+          if (!(Test-Path "$tess\tesseract.exe")) { throw 'Tesseract executable not found' }
+          foreach ($lang in @('eng','fra','spa')) {
+            $target = "$tess\tessdata\$lang.traineddata"
+            if (!(Test-Path $target)) {
+              Invoke-WebRequest -Uri "https://github.com/tesseract-ocr/tessdata_fast/raw/refs/heads/main/$lang.traineddata" -OutFile $target
+            }
+            if (!(Test-Path $target)) { throw "Missing OCR language pack: $lang" }
+          }
+      - name: Install application dependencies (CPU-compatible llama.cpp build)
+        run: |
+          pip install -e ".[runtime,embeddings,notifications,ocr,test]" pyinstaller
+      - name: Run tests
+        run: pytest -q
+      - name: Verify application imports
+        run: |
+          python -c "from neuroveilleur.app import main; from neuroveilleur.ocr import _find_tesseract; print('Application imports OK')"
+      - name: Build standalone application directory
+        run: >-
+          pyinstaller --noconfirm --clean --onedir --windowed
+          --name NeuroVeilleur
+          --collect-all neuroveilleur
+          --collect-all llama_cpp
+          --collect-all sentence_transformers
+          --collect-all transformers
+          --collect-all winotify
+          run_app.py
+      - name: Bundle Tesseract runtime and language packs
+        shell: pwsh
+        run: |
+          $destination = 'dist\NeuroVeilleur\tesseract'
+          New-Item -ItemType Directory -Force -Path $destination | Out-Null
+          Copy-Item 'C:\Program Files\Tesseract-OCR\*' $destination -Recurse -Force
+          foreach ($lang in @('eng','fra','spa')) {
+            if (!(Test-Path "$destination\tessdata\$lang.traineddata")) { throw "Bundled OCR language missing: $lang" }
+          }
+      - name: Install Inno Setup
+        run: choco install innosetup --no-progress -y
+      - name: Build installer
+        shell: pwsh
+        run: '& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "installer\NeuroVeilleur.iss"'
+      - name: Upload Windows deliverables
+        uses: actions/upload-artifact@v4
+        with:
+          name: NeuroVeilleur-Windows-v1.7.0
+          path: |
+            dist/NeuroVeilleur_Setup_1.7.0.exe
+            dist/NeuroVeilleur/NeuroVeilleur.exe
